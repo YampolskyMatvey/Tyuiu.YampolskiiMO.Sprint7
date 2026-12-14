@@ -27,35 +27,29 @@ public sealed class RepairCatalogTest
         Assert.AreEqual(2, RepairCatalog.CountByStatus([First, second])[RepairStatus.Completed]);
     }
 
+    // Проверяем чтение сложного поля и замену содержимого файла.
     [TestMethod]
-    public void Csv_RoundTripsQuotedFieldsAndOverwrites()
+    public void Csv_RoundTripsQuotedFieldsAndOverwrites() => WithTempFile(path =>
     {
-        string path = Path.GetTempFileName();
-        try
-        {
-            RepairCatalog.Save(path, [First]);
-            Assert.AreEqual(First, RepairCatalog.Load(path).Single());
-            RepairCatalog.Save(path, []);
-            Assert.IsEmpty(RepairCatalog.Load(path));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
+        RepairCatalog.Save(path, [First]);
+        Assert.AreEqual(First, RepairCatalog.Load(path).Single());
+        RepairCatalog.Save(path, []);
+        Assert.IsEmpty(RepairCatalog.Load(path));
+    });
 
+    // Два одинаковых номера делают журнал некорректным.
     [TestMethod]
-    public void Csv_RejectsDuplicateIds()
+    public void Csv_RejectsDuplicateIds() => WithTempFile(path =>
+    {
+        RepairCatalog.Save(path, [First, First]);
+        Assert.ThrowsExactly<FormatException>(() => RepairCatalog.Load(path));
+    });
+
+    // У каждого теста свой временный файл, который удаляется даже при ошибке.
+    private static void WithTempFile(Action<string> test)
     {
         string path = Path.GetTempFileName();
-        try
-        {
-            RepairCatalog.Save(path, [First, First]);
-            Assert.ThrowsExactly<FormatException>(() => RepairCatalog.Load(path));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        try { test(path); }
+        finally { File.Delete(path); }
     }
 }

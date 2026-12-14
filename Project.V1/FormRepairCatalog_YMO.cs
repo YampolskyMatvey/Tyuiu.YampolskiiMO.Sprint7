@@ -4,23 +4,24 @@ namespace Tyuiu.YampolskiiMO.Sprint7.Project.V1;
 
 public sealed class FormRepairCatalog_YMO : Form
 {
+    // Элементы главного окна и состояние журнала.
     private readonly DataGridView gridOrders_YMO = new()
     {
         Name = "gridOrders_YMO", Dock = DockStyle.Fill, ReadOnly = true,
-        AllowUserToAddRows = false, AllowUserToDeleteRows = false, MultiSelect = false,
+        AllowUserToAddRows = false, MultiSelect = false,
         RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells, BackgroundColor = SystemColors.Window
     };
-    private readonly TextBox textSearch_YMO = new() { Name = "textSearch_YMO", Width = 260, PlaceholderText = "Поиск по заказам" };
-    private readonly ComboBox comboStatus_YMO = new() { Name = "comboStatus_YMO", DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
+    private readonly ToolStripTextBox textSearch_YMO = new() { Name = "textSearch_YMO", AutoSize = false, Width = 180, ToolTipText = "Поиск по заказам" };
+    private readonly ToolStripComboBox comboStatus_YMO = new() { Name = "comboStatus_YMO", DropDownStyle = ComboBoxStyle.DropDownList, ToolTipText = "Фильтр по статусу" };
     private readonly ToolStripStatusLabel labelStatistics_YMO = new() { Name = "labelStatistics_YMO" };
-    private readonly ToolTip toolTips_YMO = new();
-    private readonly Panel panelChart_YMO = new() { Name = "panelChart_YMO", Dock = DockStyle.Fill, BackColor = Color.White };
-    private readonly RepairStatus[] statuses = Enum.GetValues<RepairStatus>();
+    private readonly Panel panelChart_YMO = new() { Name = "panelChart_YMO", Dock = DockStyle.Right, Width = 235, BackColor = Color.White };
+    private static readonly RepairStatus[] Statuses = Enum.GetValues<RepairStatus>();
     private IReadOnlyDictionary<RepairStatus, int> counts = new Dictionary<RepairStatus, int>();
     private List<RepairOrder> orders = [];
     private string? currentPath;
     private bool dirty;
+    private const string CsvFilter = "Файлы CSV (*.csv)|*.csv";
 
     public FormRepairCatalog_YMO()
     {
@@ -29,92 +30,87 @@ public sealed class FormRepairCatalog_YMO : Form
         MinimumSize = new(780, 470);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Font;
-
-        MenuStrip menuMain_YMO = new() { Name = "menuMain_YMO", Dock = DockStyle.Top };
+        // Меню и панель инструментов используют одни и те же обработчики.
+        MenuStrip menuMain_YMO = new() { Name = "menuMain_YMO" };
+        ToolStrip toolsOrders_YMO = new() { Name = "toolsOrders_YMO", GripStyle = ToolStripGripStyle.Hidden };
         ToolStripMenuItem menuFile_YMO = new("Файл") { Name = "menuFile_YMO" };
-        menuFile_YMO.DropDownItems.AddRange([
-            Item("menuOpen_YMO", "Открыть…", Open, Keys.Control | Keys.O),
-            Item("menuSave_YMO", "Сохранить", () => Save(), Keys.Control | Keys.S),
-            Item("menuSaveAs_YMO", "Сохранить как…", () => Save(true)),
-            Item("menuExit_YMO", "Выход", Close)]);
         ToolStripMenuItem menuOrders_YMO = new("Заказы") { Name = "menuOrders_YMO" };
-        menuOrders_YMO.DropDownItems.AddRange([
-            Item("menuAdd_YMO", "Добавить…", () => Edit(null), Keys.Control | Keys.N),
-            Item("menuEdit_YMO", "Редактировать…", EditSelected),
-            Item("menuDelete_YMO", "Удалить…", DeleteSelected)]);
         ToolStripMenuItem menuHelp_YMO = new("Справка") { Name = "menuHelp_YMO" };
-        menuHelp_YMO.DropDownItems.AddRange([
-            Item("menuGuide_YMO", "Руководство", ShowGuide, Keys.F1),
-            Item("menuAbout_YMO", "О программе", () => MessageBox.Show(this,
-                "Авторемонтные мастерские\nТюменский индустриальный университет\nСпринт 7, вариант 1\nЯмпольский Матвей Олегович",
-                "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information))]);
+
+        AddCommand(menuFile_YMO, "Open", "Открыть", Open, Keys.Control | Keys.O, "Загрузить журнал из CSV");
+        AddCommand(menuFile_YMO, "Save", "Сохранить", () => Save(), Keys.Control | Keys.S, "Записать весь журнал в CSV");
+        AddCommand(menuFile_YMO, "SaveAs", "Сохранить как…", () => Save(true));
+        AddCommand(menuFile_YMO, "Exit", "Выход", Close);
+        AddCommand(menuOrders_YMO, "Add", "Добавить", () => Edit(null), Keys.Control | Keys.N, "Создать заказ");
+        AddCommand(menuOrders_YMO, "Edit", "Редактировать", EditSelected, hint: "Изменить выбранный заказ");
+        AddCommand(menuOrders_YMO, "Delete", "Удалить", DeleteSelected, hint: "Удалить выбранный заказ");
+        AddCommand(menuHelp_YMO, "Guide", "Руководство", ShowGuide, Keys.F1);
+        AddCommand(menuHelp_YMO, "About", "О программе", () => MessageBox.Show(this,
+            "Авторемонтные мастерские\nТюменский индустриальный университет\nСпринт 7, вариант 1\nЯмпольский Матвей Олегович",
+            "О программе", MessageBoxButtons.OK, MessageBoxIcon.Information));
         menuMain_YMO.Items.AddRange([menuFile_YMO, menuOrders_YMO, menuHelp_YMO]);
         MainMenuStrip = menuMain_YMO;
-
-        ToolStrip toolsOrders_YMO = new() { Name = "toolsOrders_YMO", Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
-        toolsOrders_YMO.Items.AddRange([
-            Tool("toolOpen_YMO", "Открыть", "Загрузить журнал из CSV", Open),
-            Tool("toolSave_YMO", "Сохранить", "Записать весь журнал в CSV", () => Save()),
-            Tool("toolAdd_YMO", "Добавить", "Создать заказ на ремонт", () => Edit(null)),
-            Tool("toolEdit_YMO", "Редактировать", "Изменить выбранный заказ", EditSelected),
-            Tool("toolDelete_YMO", "Удалить", "Удалить выбранный заказ", DeleteSelected)]);
-
-        FlowLayoutPanel panelFilters_YMO = new()
-        {
-            Name = "panelFilters_YMO", Dock = DockStyle.Top, AutoSize = true, Padding = new(8)
-        };
-        Label labelStatus_YMO = new() { Name = "labelStatus_YMO", Text = "Статус", AutoSize = true, Margin = new(12, 7, 3, 0) };
-        Button buttonReset_YMO = new() { Name = "buttonReset_YMO", Text = "Сбросить", AutoSize = true };
+        // Поиск и смена статуса сразу обновляют таблицу.
+        textSearch_YMO.TextBox.Name = "inputSearch_YMO";
+        textSearch_YMO.TextBox.PlaceholderText = "Поиск по заказам";
+        comboStatus_YMO.ComboBox.Name = "inputStatus_YMO";
         comboStatus_YMO.Items.Add("Все статусы");
-        comboStatus_YMO.Items.AddRange(statuses.Select(StatusText).Cast<object>().ToArray());
+        comboStatus_YMO.Items.AddRange(Statuses.Select(StatusText).ToArray());
         comboStatus_YMO.SelectedIndex = 0;
-        panelFilters_YMO.Controls.AddRange([textSearch_YMO, labelStatus_YMO, comboStatus_YMO, buttonReset_YMO]);
-        toolTips_YMO.SetToolTip(textSearch_YMO, "Введите номер, владельца, автомобиль, мастерскую, механика или вид работ.");
-        toolTips_YMO.SetToolTip(comboStatus_YMO, "Оставить заказы с выбранным статусом.");
-        toolTips_YMO.SetToolTip(buttonReset_YMO, "Показать все заказы.");
+        toolsOrders_YMO.Items.AddRange([textSearch_YMO, comboStatus_YMO]);
         textSearch_YMO.TextChanged += (_, _) => RefreshOrders();
         comboStatus_YMO.SelectedIndexChanged += (_, _) => RefreshOrders();
-        buttonReset_YMO.Click += (_, _) => { textSearch_YMO.Clear(); comboStatus_YMO.SelectedIndex = 0; };
-
-        string[] titles = ["№", "Дата", "Мастерская", "Механик", "Владелец", "Госномер", "Автомобиль", "Работа", "Стоимость, ₽", "Статус"];
-        string[] names = ["Id", "Date", "Workshop", "Mechanic", "Owner", "Plate", "Car", "Work", "Cost", "Status"];
-        for (int i = 0; i < names.Length; i++)
+        // Задаём имена, подписи и форматы столбцов.
+        (string Name, string Caption, string? Format)[] columns =
+        [
+            ("Id", "№", null), ("Date", "Дата", "dd.MM.yyyy"), ("Workshop", "Мастерская", null),
+            ("Mechanic", "Механик", null), ("Owner", "Владелец", null), ("Plate", "Госномер", null),
+            ("Car", "Автомобиль", null), ("Work", "Работа", null), ("Cost", "Стоимость, ₽", "N2"),
+            ("Status", "Статус", null)
+        ];
+        foreach (var column in columns)
             gridOrders_YMO.Columns.Add(new DataGridViewTextBoxColumn
-                { Name = $"column{names[i]}_YMO", HeaderText = titles[i], SortMode = DataGridViewColumnSortMode.Automatic });
-        gridOrders_YMO.Columns[1].DefaultCellStyle.Format = "dd.MM.yyyy";
-        gridOrders_YMO.Columns[8].DefaultCellStyle.Format = "N2";
+            {
+                Name = $"column{column.Name}_YMO", HeaderText = column.Caption, ToolTipText = "Нажмите для сортировки",
+                DefaultCellStyle = new() { Format = column.Format ?? "" },
+                SortMode = DataGridViewColumnSortMode.Automatic
+            });
         gridOrders_YMO.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditSelected(); };
-        toolTips_YMO.SetToolTip(gridOrders_YMO, "Щёлкните заголовок для сортировки. Двойной щелчок по строке открывает заказ.");
-
-        SplitContainer splitOrders_YMO = new()
-        {
-            Name = "splitOrders_YMO", Dock = DockStyle.Fill, Size = new(1100, 470),
-            SplitterDistance = 815, Panel2MinSize = 235, FixedPanel = FixedPanel.Panel2
-        };
-        splitOrders_YMO.Panel1.Name = "panelOrders_YMO";
-        splitOrders_YMO.Panel2.Name = "panelStatistics_YMO";
-        splitOrders_YMO.Panel1.Controls.Add(gridOrders_YMO);
-        GroupBox groupChart_YMO = new() { Name = "groupChart_YMO", Text = "Заказы по статусам", Dock = DockStyle.Fill, Padding = new(8) };
-        groupChart_YMO.Controls.Add(panelChart_YMO);
-        splitOrders_YMO.Panel2.Controls.Add(groupChart_YMO);
+        // Слева журнал, справа диаграмма, внизу числовая сводка.
         panelChart_YMO.Paint += PaintChart;
-        panelChart_YMO.Resize += (_, _) => panelChart_YMO.Invalidate();
+        panelChart_YMO.SizeChanged += (_, _) => panelChart_YMO.Invalidate();
+
         StatusStrip statusSummary_YMO = new() { Name = "statusSummary_YMO" };
         statusSummary_YMO.Items.Add(labelStatistics_YMO);
-        Controls.AddRange([splitOrders_YMO, panelFilters_YMO, toolsOrders_YMO, menuMain_YMO, statusSummary_YMO]);
+        Controls.AddRange([gridOrders_YMO, panelChart_YMO, toolsOrders_YMO, menuMain_YMO, statusSummary_YMO]);
         FormClosing += (_, e) => e.Cancel = !ConfirmChanges();
         RefreshOrders();
+        // Подсказка добавляет кнопку панели для соответствующей команды меню.
+        void AddCommand(ToolStripMenuItem menu, string name, string text, Action action,
+            Keys shortcut = Keys.None, string? hint = null)
+        {
+            ToolStripMenuItem item = new(text) { Name = $"menu{name}_YMO", ShortcutKeys = shortcut };
+            item.Click += (_, _) => action();
+            menu.DropDownItems.Add(item);
+            if (hint is null)
+                return;
+
+            ToolStripButton button = new(text) { Name = $"tool{name}_YMO", ToolTipText = hint };
+            button.Click += (_, _) => action();
+            toolsOrders_YMO.Items.Add(button);
+        }
     }
 
+    // Берём исходный заказ из выбранной строки таблицы.
     private RepairOrder? Selected => gridOrders_YMO.CurrentRow?.Tag as RepairOrder;
 
+    // Показываем выборку и пересчитываем сводку, сохраняя сортировку.
     private void RefreshOrders()
     {
-        RepairStatus? status = comboStatus_YMO.SelectedIndex > 0 ? statuses[comboStatus_YMO.SelectedIndex - 1] : null;
+        RepairStatus? status = comboStatus_YMO.SelectedIndex > 0 ? Statuses[comboStatus_YMO.SelectedIndex - 1] : null;
         RepairOrder[] visible = RepairCatalog.Find(orders, textSearch_YMO.Text, status).ToArray();
         DataGridViewColumn? sort = gridOrders_YMO.SortedColumn;
         SortOrder direction = gridOrders_YMO.SortOrder;
-        int? selection = Selected?.Id;
         gridOrders_YMO.Rows.Clear();
         foreach (RepairOrder order in visible)
         {
@@ -126,15 +122,6 @@ public sealed class FormRepairCatalog_YMO : Form
         if (sort is not null && direction != SortOrder.None)
             gridOrders_YMO.Sort(sort, direction == SortOrder.Ascending
                 ? System.ComponentModel.ListSortDirection.Ascending : System.ComponentModel.ListSortDirection.Descending);
-
-        foreach (DataGridViewRow row in gridOrders_YMO.Rows)
-        {
-            if (row.Tag is RepairOrder order && order.Id == selection)
-            {
-                gridOrders_YMO.CurrentCell = row.Cells[0];
-                break;
-            }
-        }
 
         RepairStatistics stats = RepairCatalog.Summarize(visible);
         labelStatistics_YMO.Text = $"Заказов: {stats.Count} из {orders.Count}    Сумма: {stats.Total:N2} ₽    " +
@@ -151,6 +138,7 @@ public sealed class FormRepairCatalog_YMO : Form
             Edit(order);
     }
 
+    // Один диалог используется и для нового, и для существующего заказа.
     private void Edit(RepairOrder? order)
     {
         int id = order?.Id ?? Enumerable.Range(1, orders.Count + 1).Except(orders.Select(item => item.Id)).First();
@@ -162,20 +150,27 @@ public sealed class FormRepairCatalog_YMO : Form
             orders.Add(form.Order);
         else
             orders[orders.IndexOf(order)] = form.Order;
-        dirty = true;
-        RefreshOrders();
+        MarkChanged();
     }
 
+    // Удаляем выбранный заказ после подтверждения.
     private void DeleteSelected()
     {
         if (Selected is not RepairOrder order || MessageBox.Show(this, $"Удалить заказ №{order.Id}?",
             "Удаление заказа", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         orders.Remove(order);
+        MarkChanged();
+    }
+
+    // Обновляем таблицу после правок и отмечаем, что журнал нужно сохранить.
+    private void MarkChanged()
+    {
         dirty = true;
         RefreshOrders();
     }
 
+    // Перед закрытием или открытием другого файла предлагаем сохранить правки.
     private bool ConfirmChanges()
     {
         if (!dirty)
@@ -185,9 +180,10 @@ public sealed class FormRepairCatalog_YMO : Form
         return choice == DialogResult.No || (choice == DialogResult.Yes && Save());
     }
 
+    // Заменяем текущий журнал только после успешного чтения CSV.
     private void Open()
     {
-        using OpenFileDialog dialog = new() { Title = "Открыть журнал ремонтов", Filter = "Файлы CSV (*.csv)|*.csv" };
+        using OpenFileDialog dialog = new() { Title = "Открыть журнал ремонтов", Filter = CsvFilter };
         if (dialog.ShowDialog(this) != DialogResult.OK || !ConfirmChanges())
             return;
         try
@@ -205,6 +201,7 @@ public sealed class FormRepairCatalog_YMO : Form
         }
     }
 
+    // Сохраняем полный журнал. При первом сохранении выбираем путь.
     private bool Save(bool saveAs = false)
     {
         string? target = currentPath;
@@ -213,7 +210,7 @@ public sealed class FormRepairCatalog_YMO : Form
             using SaveFileDialog dialog = new()
             {
                 Title = "Сохранить журнал ремонтов", FileName = target is null ? "Repairs.csv" : Path.GetFileName(target),
-                Filter = "Файлы CSV (*.csv)|*.csv", DefaultExt = "csv", OverwritePrompt = true
+                Filter = CsvFilter, DefaultExt = "csv", OverwritePrompt = true
             };
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return false;
@@ -235,20 +232,23 @@ public sealed class FormRepairCatalog_YMO : Form
         }
     }
 
+    // Рисуем полосы: длина каждой пропорциональна количеству заказов.
     private void PaintChart(object? sender, PaintEventArgs e)
     {
+        e.Graphics.DrawString("Заказы по статусам", Font, SystemBrushes.WindowText, 10, 12);
         int maximum = Math.Max(1, counts.Values.DefaultIfEmpty().Max());
         int width = Math.Max(0, panelChart_YMO.ClientSize.Width - 28);
-        for (int i = 0; i < statuses.Length; i++)
+        for (int i = 0; i < Statuses.Length; i++)
         {
-            int count = counts.GetValueOrDefault(statuses[i]);
-            int y = 16 + 62 * i;
-            e.Graphics.DrawString($"{StatusText(statuses[i])}  ·  {count}", Font, SystemBrushes.WindowText, 10, y);
+            int count = counts.GetValueOrDefault(Statuses[i]);
+            int y = 46 + 62 * i;
+            e.Graphics.DrawString($"{StatusText(Statuses[i])}  ·  {count}", Font, SystemBrushes.WindowText, 10, y);
             e.Graphics.FillRectangle(Brushes.Gainsboro, 10, y + 23, width, 16);
             e.Graphics.FillRectangle(Brushes.SteelBlue, 10, y + 23, width * ((float)count / maximum), 16);
         }
     }
 
+    // Краткое руководство открывается из меню и по F1.
     private void ShowGuide() => MessageBox.Show(this,
         "Откройте CSV или добавьте первый заказ. Для редактирования дважды щёлкните строку.\n\n" +
         "Введите текст и выберите статус для фильтрации. Нажмите на заголовок столбца для сортировки. " +
@@ -256,6 +256,10 @@ public sealed class FormRepairCatalog_YMO : Form
         "Команда «Сохранить» записывает весь журнал, включая скрытые фильтром строки.",
         "Краткое руководство", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
+    private void UpdateTitle() =>
+        Text = $"Авторемонтные мастерские — {Path.GetFileName(currentPath) ?? "Новый журнал"}{(dirty ? " *" : "")}";
+
+    // Отображаем русские названия вместо внутренних значений статуса.
     internal static string StatusText(RepairStatus status) => status switch
     {
         RepairStatus.Planned => "Запланирован",
@@ -264,24 +268,4 @@ public sealed class FormRepairCatalog_YMO : Form
         _ => status.ToString()
     };
 
-    private static ToolStripMenuItem Item(string name, string text, Action action, Keys shortcut = Keys.None)
-    {
-        ToolStripMenuItem item = new(text) { Name = name, ShortcutKeys = shortcut };
-        item.Click += (_, _) => action();
-        return item;
-    }
-
-    private static ToolStripButton Tool(string name, string text, string hint, Action action)
-    {
-        ToolStripButton button = new(text) { Name = name, ToolTipText = hint };
-        button.Click += (_, _) => action();
-        return button;
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-            toolTips_YMO.Dispose();
-        base.Dispose(disposing);
-    }
 }
