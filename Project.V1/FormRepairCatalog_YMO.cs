@@ -7,7 +7,6 @@ public sealed class FormRepairCatalog_YMO : Form
 {
     // Полный журнал, путь к CSV и признак несохранённых изменений.
     private static readonly RepairStatus[] Statuses = Enum.GetValues<RepairStatus>();
-    private IReadOnlyDictionary<RepairStatus, int> counts = RepairCatalog.CountByStatus([]);
     private List<RepairOrder> orders = [];
     private string? currentPath;
     private bool dirty;
@@ -24,7 +23,7 @@ public sealed class FormRepairCatalog_YMO : Form
     private readonly ToolStripTextBox textSearch_YMO = new() { Name = "textSearch_YMO", AutoSize = false, Width = 180, ToolTipText = "Поиск по заказам" };
     private readonly ToolStripComboBox comboStatus_YMO = new() { Name = "comboStatus_YMO", DropDownStyle = ComboBoxStyle.DropDownList, ToolTipText = "Фильтр по статусу" };
     private readonly ToolStripStatusLabel labelStatistics_YMO = new() { Name = "labelStatistics_YMO" };
-    private readonly Panel panelChart_YMO = new() { Name = "panelChart_YMO", Dock = DockStyle.Right, Width = 235, BackColor = Color.White };
+    private readonly Label labelChart_YMO = new() { Name = "labelChart_YMO", Dock = DockStyle.Right, Width = 235, Padding = new(10), BackColor = Color.White };
 
     public FormRepairCatalog_YMO()
     {
@@ -43,8 +42,7 @@ public sealed class FormRepairCatalog_YMO : Form
                 Command("SaveAs", "Сохранить как…", () => UseCsv(CsvAction.SaveAs)), Command("Exit", "Выход", Close)),
             Menu("Orders", "Заказы",
                 Command("Add", "Добавить", () => Edit(null), Keys.Control | Keys.N, "Создать заказ"),
-                Command("Edit", "Редактировать", EditSelected, hint: "Изменить выбранный заказ"),
-                Command("Delete", "Удалить", DeleteSelected, hint: "Удалить выбранный заказ")),
+                Command("Edit", "Редактировать", EditSelected, hint: "Изменить выбранный заказ")),
             Menu("Help", "Справка", Command("Guide", "Руководство", ShowGuide, Keys.F1),
                 Command("About", "О программе", () => ShowInfo("О программе",
                     "Авторемонтные мастерские\nТюменский индустриальный университет\nСпринт 7, вариант 1\nЯмпольский Матвей Олегович")))
@@ -80,12 +78,9 @@ public sealed class FormRepairCatalog_YMO : Form
                 EditSelected();
         };
         // Слева журнал, справа диаграмма, внизу числовая сводка.
-        panelChart_YMO.Paint += PaintChart;
-        panelChart_YMO.SizeChanged += (_, _) => panelChart_YMO.Invalidate();
-
         StatusStrip statusSummary_YMO = new() { Name = "statusSummary_YMO" };
         statusSummary_YMO.Items.Add(labelStatistics_YMO);
-        Controls.AddRange([gridOrders_YMO, panelChart_YMO, toolsOrders_YMO, menuMain_YMO, statusSummary_YMO]);
+        Controls.AddRange([gridOrders_YMO, labelChart_YMO, toolsOrders_YMO, menuMain_YMO, statusSummary_YMO]);
         FormClosing += (_, e) => e.Cancel = !ConfirmChanges();
         RefreshOrders();
 
@@ -104,10 +99,9 @@ public sealed class FormRepairCatalog_YMO : Form
     // Берём исходный заказ из выбранной строки таблицы.
     private RepairOrder? Selected => gridOrders_YMO.CurrentRow?.Tag as RepairOrder;
 
-    // Пересчитываем выборку и сводку. После правок помечаем журнал звёздочкой.
-    private void RefreshOrders(bool changed = false)
+    // Сортировка и сводка применяются к заказам, которые прошли фильтры.
+    private void RefreshOrders()
     {
-        dirty |= changed;
         RepairStatus? status = comboStatus_YMO.SelectedIndex > 0 ? Statuses[comboStatus_YMO.SelectedIndex - 1] : null;
         RepairOrder[] visible = RepairCatalog.Find(orders, textSearch_YMO.Text, status).ToArray();
         DataGridViewColumn? sort = gridOrders_YMO.SortedColumn;
@@ -127,8 +121,7 @@ public sealed class FormRepairCatalog_YMO : Form
         RepairStatistics stats = RepairCatalog.Summarize(visible);
         labelStatistics_YMO.Text = $"Заказов: {stats.Count} из {orders.Count}    Сумма: {stats.Total:N2} ₽    " +
             $"Среднее: {stats.Average:N2} ₽    Мин.: {stats.Min:N2} ₽    Макс.: {stats.Max:N2} ₽";
-        counts = RepairCatalog.CountByStatus(visible);
-        panelChart_YMO.Invalidate();
+        UpdateChart(visible);
         UpdateTitle();
     }
 
@@ -150,17 +143,8 @@ public sealed class FormRepairCatalog_YMO : Form
             orders.Add(form.Order);
         else
             orders[orders.IndexOf(order)] = form.Order;
-        RefreshOrders(changed: true);
-    }
-
-    // Удаляем выбранный заказ после подтверждения.
-    private void DeleteSelected()
-    {
-        if (Selected is not RepairOrder order || MessageBox.Show(this, $"Удалить заказ №{order.Id}?",
-            "Удаление заказа", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-            return;
-        orders.Remove(order);
-        RefreshOrders(changed: true);
+        dirty = true;
+        RefreshOrders();
     }
 
     // Перед закрытием или открытием другого файла предлагаем сохранить правки.
@@ -222,19 +206,18 @@ public sealed class FormRepairCatalog_YMO : Form
     private void UpdateTitle() =>
         Text = $"Авторемонтные мастерские — {Path.GetFileName(currentPath) ?? "Новый журнал"}{(dirty ? " *" : "")}";
 
-    // Рисуем полосы: длина каждой пропорциональна количеству заказов.
-    private void PaintChart(object? sender, PaintEventArgs e)
+    // Полосы диаграммы набираются из блоков. Рядом указан точный счётчик.
+    private void UpdateChart(RepairOrder[] visible)
     {
-        e.Graphics.DrawString("Заказы по статусам", Font, SystemBrushes.WindowText, 10, 12);
+        var counts = RepairCatalog.CountByStatus(visible);
         int maximum = Math.Max(1, counts.Values.DefaultIfEmpty().Max());
-        int width = Math.Max(0, panelChart_YMO.ClientSize.Width - 28);
-        for (int i = 0; i < Statuses.Length; i++)
+        labelChart_YMO.Text = "Заказы по статусам\n\n" + string.Join("\n\n", Statuses.Select(Bar));
+
+        string Bar(RepairStatus status)
         {
-            int count = counts.GetValueOrDefault(Statuses[i]);
-            int y = 46 + 62 * i;
-            e.Graphics.DrawString($"{StatusText(Statuses[i])}  ·  {count}", Font, SystemBrushes.WindowText, 10, y);
-            e.Graphics.FillRectangle(Brushes.Gainsboro, 10, y + 23, width, 16);
-            e.Graphics.FillRectangle(Brushes.SteelBlue, 10, y + 23, width * ((float)count / maximum), 16);
+            int count = counts.GetValueOrDefault(status);
+            int length = (int)Math.Ceiling(16.0 * count / maximum);
+            return $"{StatusText(status)}  ·  {count}\n{new string('█', length)}";
         }
     }
 
