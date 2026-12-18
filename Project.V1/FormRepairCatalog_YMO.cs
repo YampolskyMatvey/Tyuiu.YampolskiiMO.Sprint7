@@ -18,7 +18,8 @@ public sealed class FormRepairCatalog_YMO : Form
         Name = "gridOrders_YMO", Dock = DockStyle.Fill, ReadOnly = true,
         AllowUserToAddRows = false, MultiSelect = false,
         RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells, BackgroundColor = SystemColors.Window
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells, BackgroundColor = SystemColors.Window,
+        AlternatingRowsDefaultCellStyle = new() { BackColor = Color.AliceBlue }
     };
     private readonly ToolStripTextBox textSearch_YMO = new() { Name = "textSearch_YMO", AutoSize = false, Width = 180, ToolTipText = "Поиск по заказам" };
     private readonly ToolStripComboBox comboStatus_YMO = new() { Name = "comboStatus_YMO", DropDownStyle = ComboBoxStyle.DropDownList, ToolTipText = "Фильтр по статусу" };

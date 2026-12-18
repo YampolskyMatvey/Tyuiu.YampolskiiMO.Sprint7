@@ -22,7 +22,8 @@ public sealed class FormRepairOrder_YMO : Form
         {
             Name = "gridFields_YMO", Dock = DockStyle.Fill, RowHeadersVisible = false,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, MultiSelect = false,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = SystemColors.Window,
+            AlternatingRowsDefaultCellStyle = new() { BackColor = Color.AliceBlue }
         };
         gridFields_YMO.Columns.Add(new DataGridViewTextBoxColumn { Name = "columnField_YMO", HeaderText = "Поле", ReadOnly = true });
         gridFields_YMO.Columns.Add("columnValue_YMO", "Значение");
@@ -39,6 +40,9 @@ public sealed class FormRepairOrder_YMO : Form
         int statusRow = gridFields_YMO.Rows.Add("Статус");
         DataGridViewComboBoxCell status = new() { DataSource = labels, Value = FormRepairCatalog_YMO.StatusText(order?.Status ?? RepairStatus.Planned) };
         gridFields_YMO[1, statusRow] = status;
+        date.ToolTipText = "Введите дату в формате дд.мм.гггг";
+        cost.ToolTipText = "Введите стоимость числом, например 4200,50";
+        status.ToolTipText = "Выберите статус из списка";
 
         // Enter применяет изменения вне поля ввода, Escape отменяет редактирование.
         Button buttonApply_YMO = new() { Name = "buttonApply_YMO", Text = "Применить", AutoSize = true };
