@@ -10,8 +10,9 @@ public static class RepairCatalog
 
     // Формат CSV одинаков при любом языке Windows.
     private static readonly CultureInfo CsvCulture = CultureInfo.InvariantCulture;
-    private static readonly string[] Header = ["Id", "Date", "Workshop", "Mechanic", "Owner",
-        "Plate", "Car", "Work", "Cost", "Status"];
+    private const string DateFormat = "yyyy-MM-dd";
+    private const string Header = "Id;Date;Workshop;Mechanic;Owner;Plate;Car;Work;Cost;Status";
+    private static readonly string[] ColumnNames = Header.Split(';');
 
     // Сочетаем точный фильтр по статусу и поиск по текстовым полям.
     public static IEnumerable<RepairOrder> Find(IEnumerable<RepairOrder> orders, string query, RepairStatus? status)
@@ -37,15 +38,12 @@ public static class RepairCatalog
     // Читаем CSV с кавычками и валидируем запись перед добавлением в список.
     public static List<RepairOrder> Load(string path)
     {
-        using TextFieldParser parser = new(path, Encoding.UTF8)
-        {
-            HasFieldsEnclosedInQuotes = true,
-            TrimWhiteSpace = false
-        };
+        using TextFieldParser parser = new(path, Encoding.UTF8) { TrimWhiteSpace = false };
         parser.SetDelimiters(";");
-        if (parser.EndOfData)
+        string[] columns = ReadFields(parser);
+        if (columns.Length == 0)
             throw new FormatException("Файл пуст. Ожидается заголовок CSV.");
-        if (!Header.SequenceEqual(ReadFields(parser)))
+        if (!ColumnNames.SequenceEqual(columns))
             throw new FormatException("Заголовок CSV не соответствует журналу ремонтов.");
 
         List<RepairOrder> orders = [];
@@ -54,10 +52,10 @@ public static class RepairCatalog
         {
             long line = parser.LineNumber;
             string[] fields = ReadFields(parser);
-            if (fields.Length != Header.Length
+            if (fields.Length != ColumnNames.Length
                 || !int.TryParse(fields[0], NumberStyles.None, CsvCulture, out int id)
                 || id <= 0 || !ids.Add(id)
-                || !DateOnly.TryParseExact(fields[1], "yyyy-MM-dd", CsvCulture, DateTimeStyles.None, out DateOnly date)
+                || !DateOnly.TryParseExact(fields[1], DateFormat, CsvCulture, DateTimeStyles.None, out DateOnly date)
                 || fields[2..8].Any(string.IsNullOrWhiteSpace)
                 || !decimal.TryParse(fields[8], NumberStyles.AllowDecimalPoint, CsvCulture, out decimal cost)
                 || cost is < 0 or > MaximumCost
@@ -74,11 +72,13 @@ public static class RepairCatalog
     // Ошибка кавычек сообщается одинаково и для заголовка, и для данных.
     private static string[] ReadFields(TextFieldParser parser)
     {
-        long line = parser.LineNumber;
-        try { return parser.ReadFields() ?? []; }
+        try
+        {
+            return parser.ReadFields() ?? [];
+        }
         catch (MalformedLineException error)
         {
-            throw new FormatException($"Строка {line}: некорректный CSV.", error);
+            throw new FormatException($"Строка {error.LineNumber}: некорректный CSV.", error);
         }
     }
 
@@ -90,7 +90,7 @@ public static class RepairCatalog
         try
         {
             var rows = orders.Select(order => string.Join(';', CsvFields(order).Select(Escape)));
-            File.WriteAllLines(temporary, rows.Prepend(string.Join(';', Header)), new UTF8Encoding(true));
+            File.WriteAllLines(temporary, rows.Prepend(Header), new UTF8Encoding(true));
             File.Move(temporary, target, overwrite: true);
         }
         finally
@@ -101,7 +101,7 @@ public static class RepairCatalog
 
     // Записываем поля в порядке заголовка; дату и деньги форматируем для CSV.
     private static string[] CsvFields(RepairOrder order) =>
-        [order.Id.ToString(CsvCulture), order.Date.ToString("yyyy-MM-dd", CsvCulture),
+        [order.Id.ToString(CsvCulture), order.Date.ToString(DateFormat, CsvCulture),
          order.Workshop, order.Mechanic, order.Owner, order.Plate, order.Car, order.Work,
          order.Cost.ToString(CsvCulture), order.Status.ToString()];
 

@@ -25,27 +25,24 @@ public sealed class FormRepairOrder_YMO : Form
         tableFields_YMO.ColumnStyles.Add(new(SizeType.Absolute, 115));
         tableFields_YMO.ColumnStyles.Add(new(SizeType.Percent, 100));
 
-        DateTimePicker pickerDate_YMO = new() { Format = DateTimePickerFormat.Short };
-        // Если дата из CSV выходит за границы календаря, сохраняем её до ручной правки.
+        var pickerDate_YMO = AddField("Date", "Дата", new DateTimePicker { Format = DateTimePickerFormat.Short });
+        // Календарь поддерживает более узкий диапазон, чем дата из CSV.
         DateTime date = order?.Date.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
-        pickerDate_YMO.Value = date < pickerDate_YMO.MinDate ? pickerDate_YMO.MinDate
-            : date > pickerDate_YMO.MaxDate ? pickerDate_YMO.MaxDate : date;
-        DateTime initialPickerDate = pickerDate_YMO.Value;
-        AddField("Date", "Дата", pickerDate_YMO);
+        DateTime initialPickerDate = new(Math.Clamp(date.Ticks, pickerDate_YMO.MinDate.Ticks, pickerDate_YMO.MaxDate.Ticks));
+        pickerDate_YMO.Value = initialPickerDate;
         TextBox textWorkshop_YMO = TextField("Workshop", "Мастерская", order?.Workshop);
         TextBox textMechanic_YMO = TextField("Mechanic", "Механик", order?.Mechanic);
         TextBox textOwner_YMO = TextField("Owner", "Владелец", order?.Owner);
         TextBox textPlate_YMO = TextField("Plate", "Госномер", order?.Plate);
         TextBox textCar_YMO = TextField("Car", "Автомобиль", order?.Car);
         TextBox textWork_YMO = TextField("Work", "Вид работ", order?.Work);
-        NumericUpDown numberCost_YMO = new()
-            { DecimalPlaces = 2, Maximum = RepairCatalog.MaximumCost, ThousandsSeparator = true, Value = order?.Cost ?? 0 };
-        AddField("Cost", "Стоимость, ₽", numberCost_YMO);
+        var numberCost_YMO = AddField("Cost", "Стоимость, ₽", new NumericUpDown
+            { DecimalPlaces = 2, Maximum = RepairCatalog.MaximumCost, ThousandsSeparator = true, Value = order?.Cost ?? 0 });
         RepairStatus[] statuses = Enum.GetValues<RepairStatus>();
-        ComboBox comboStatus_YMO = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+        var comboStatus_YMO = AddField("Status", "Статус", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
         comboStatus_YMO.Items.AddRange(statuses.Select(FormRepairCatalog_YMO.StatusText).ToArray());
         comboStatus_YMO.SelectedIndex = order is null ? 0 : Array.IndexOf(statuses, order.Status);
-        AddField("Status", "Статус", comboStatus_YMO);
+
         // Enter применяет изменения, Escape закрывает окно без сохранения.
         Button buttonApply_YMO = new() { Name = "buttonApply_YMO", Text = "Применить", AutoSize = true };
         Button buttonCancel_YMO = new() { Name = "buttonCancel_YMO", Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
@@ -59,29 +56,26 @@ public sealed class FormRepairOrder_YMO : Form
         AcceptButton = buttonApply_YMO;
         CancelButton = buttonCancel_YMO;
         buttonApply_YMO.Click += (_, _) => Apply();
+
         // Для каждого поля используем одну настройку имени и размещения.
-        void AddField(string name, string caption, Control field)
+        T AddField<T>(string name, string caption, T field) where T : Control
         {
             field.Name = $"field{name}_YMO";
             field.Dock = DockStyle.Fill;
-            int row = tableFields_YMO.RowCount++;
-            tableFields_YMO.RowStyles.Add(new(SizeType.AutoSize));
             tableFields_YMO.Controls.Add(new Label
-                { Name = $"label{name}_YMO", Text = caption, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
-            tableFields_YMO.Controls.Add(field, 1, row);
-        }
-
-        TextBox TextField(string name, string caption, string? value)
-        {
-            TextBox field = new() { Text = value ?? "" };
-            AddField(name, caption, field);
+                { Name = $"label{name}_YMO", Text = caption, AutoSize = true, Anchor = AnchorStyles.Left });
+            tableFields_YMO.Controls.Add(field);
             return field;
         }
+
+        TextBox TextField(string name, string caption, string? value) =>
+            AddField(name, caption, new TextBox { Text = value ?? "" });
+
         // Проверяем обязательные поля и возвращаем новую запись с тем же номером.
         void Apply()
         {
-            TextBox[] required = [textWorkshop_YMO, textMechanic_YMO, textOwner_YMO, textPlate_YMO, textCar_YMO, textWork_YMO];
-            var empty = required.FirstOrDefault(field => string.IsNullOrWhiteSpace(field.Text));
+            var empty = tableFields_YMO.Controls.OfType<TextBox>()
+                .FirstOrDefault(field => string.IsNullOrWhiteSpace(field.Text));
             if (empty is not null)
             {
                 MessageBox.Show(this, "Заполните все текстовые поля заказа.", "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
