@@ -1,10 +1,11 @@
+using System.Globalization;
 using Tyuiu.YampolskiiMO.Sprint7.Project.V1.Lib;
 
 namespace Tyuiu.YampolskiiMO.Sprint7.Project.V1;
 
 public sealed class FormRepairOrder_YMO : Form
 {
-    // Родительское окно получает заказ только после успешной проверки.
+    // Родительское окно получает запись после проверки всех полей.
     public RepairOrder? Order { get; private set; }
 
     public FormRepairOrder_YMO(int id, RepairOrder? order)
@@ -15,80 +16,69 @@ public sealed class FormRepairOrder_YMO : Form
         MinimumSize = new(410, 395);
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleMode = AutoScaleMode.Font;
-        MaximizeBox = MinimizeBox = false;
-        // Каждая строка таблицы содержит подпись и поле. При редактировании поля сразу заполняются.
-        TableLayoutPanel tableFields_YMO = new()
-        {
-            Name = "tableFields_YMO", Dock = DockStyle.Fill, ColumnCount = 2,
-            Padding = new(12), AutoScroll = true
-        };
-        tableFields_YMO.ColumnStyles.Add(new(SizeType.Absolute, 115));
-        tableFields_YMO.ColumnStyles.Add(new(SizeType.Percent, 100));
 
-        var pickerDate_YMO = AddField("Date", "Дата", new DateTimePicker { Format = DateTimePickerFormat.Short });
-        // Календарь поддерживает более узкий диапазон, чем дата из CSV.
-        DateTime date = order?.Date.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
-        DateTime initialPickerDate = new(Math.Clamp(date.Ticks, pickerDate_YMO.MinDate.Ticks, pickerDate_YMO.MaxDate.Ticks));
-        pickerDate_YMO.Value = initialPickerDate;
-        TextBox textWorkshop_YMO = TextField("Workshop", "Мастерская", order?.Workshop);
-        TextBox textMechanic_YMO = TextField("Mechanic", "Механик", order?.Mechanic);
-        TextBox textOwner_YMO = TextField("Owner", "Владелец", order?.Owner);
-        TextBox textPlate_YMO = TextField("Plate", "Госномер", order?.Plate);
-        TextBox textCar_YMO = TextField("Car", "Автомобиль", order?.Car);
-        TextBox textWork_YMO = TextField("Work", "Вид работ", order?.Work);
-        var numberCost_YMO = AddField("Cost", "Стоимость, ₽", new NumericUpDown
-            { DecimalPlaces = 2, Maximum = RepairCatalog.MaximumCost, ThousandsSeparator = true, Value = order?.Cost ?? 0 });
+        // Две колонки заменяют отдельные подписи и поля. Статус выбирается из списка.
+        DataGridView gridFields_YMO = new()
+        {
+            Name = "gridFields_YMO", Dock = DockStyle.Fill, RowHeadersVisible = false,
+            AllowUserToAddRows = false, AllowUserToDeleteRows = false, MultiSelect = false,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+        };
+        gridFields_YMO.Columns.Add(new DataGridViewTextBoxColumn { Name = "columnField_YMO", HeaderText = "Поле", ReadOnly = true });
+        gridFields_YMO.Columns.Add("columnValue_YMO", "Значение");
+        DataGridViewCell date = Field("Дата (дд.мм.гггг)", (order?.Date ?? DateOnly.FromDateTime(DateTime.Today)).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
+        DataGridViewCell workshop = Field("Мастерская", order?.Workshop);
+        DataGridViewCell mechanic = Field("Механик", order?.Mechanic);
+        DataGridViewCell owner = Field("Владелец", order?.Owner);
+        DataGridViewCell plate = Field("Госномер", order?.Plate);
+        DataGridViewCell car = Field("Автомобиль", order?.Car);
+        DataGridViewCell work = Field("Вид работ", order?.Work);
+        DataGridViewCell cost = Field("Стоимость, ₽", (order?.Cost ?? 0).ToString(CultureInfo.CurrentCulture));
         RepairStatus[] statuses = Enum.GetValues<RepairStatus>();
-        var comboStatus_YMO = AddField("Status", "Статус", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
-        comboStatus_YMO.Items.AddRange(statuses.Select(FormRepairCatalog_YMO.StatusText).ToArray());
-        comboStatus_YMO.SelectedIndex = order is null ? 0 : Array.IndexOf(statuses, order.Status);
+        string[] labels = statuses.Select(FormRepairCatalog_YMO.StatusText).ToArray();
+        int statusRow = gridFields_YMO.Rows.Add("Статус");
+        DataGridViewComboBoxCell status = new() { DataSource = labels, Value = FormRepairCatalog_YMO.StatusText(order?.Status ?? RepairStatus.Planned) };
+        gridFields_YMO[1, statusRow] = status;
 
-        // Enter применяет изменения, Escape закрывает окно без сохранения.
+        // Enter применяет изменения вне поля ввода, Escape отменяет редактирование.
         Button buttonApply_YMO = new() { Name = "buttonApply_YMO", Text = "Применить", AutoSize = true };
-        Button buttonCancel_YMO = new() { Name = "buttonCancel_YMO", Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+        Button buttonCancel_YMO = new() { Name = "buttonCancel_YMO", Text = "Отмена", DialogResult = DialogResult.Cancel };
         FlowLayoutPanel panelActions_YMO = new()
-        {
-            Name = "panelActions_YMO", Dock = DockStyle.Bottom, Height = 45,
-            Padding = new(6), FlowDirection = FlowDirection.RightToLeft
-        };
+            { Name = "panelActions_YMO", Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
         panelActions_YMO.Controls.AddRange([buttonCancel_YMO, buttonApply_YMO]);
-        Controls.AddRange([tableFields_YMO, panelActions_YMO]);
+        Controls.AddRange([gridFields_YMO, panelActions_YMO]);
         AcceptButton = buttonApply_YMO;
         CancelButton = buttonCancel_YMO;
-        buttonApply_YMO.Click += (_, _) => Apply();
+        gridFields_YMO.CurrentCell = date;
 
-        // Для каждого поля используем одну настройку имени и размещения.
-        T AddField<T>(string name, string caption, T field) where T : Control
+        // Проверяем дату, цену и обязательные значения до формирования записи.
+        buttonApply_YMO.Click += (_, _) =>
         {
-            field.Name = $"field{name}_YMO";
-            field.Dock = DockStyle.Fill;
-            tableFields_YMO.Controls.Add(new Label
-                { Name = $"label{name}_YMO", Text = caption, AutoSize = true, Anchor = AnchorStyles.Left });
-            tableFields_YMO.Controls.Add(field);
-            return field;
-        }
-
-        TextBox TextField(string name, string caption, string? value) =>
-            AddField(name, caption, new TextBox { Text = value ?? "" });
-
-        // Проверяем обязательные поля и возвращаем новую запись с тем же номером.
-        void Apply()
-        {
-            var empty = tableFields_YMO.Controls.OfType<TextBox>()
-                .FirstOrDefault(field => string.IsNullOrWhiteSpace(field.Text));
-            if (empty is not null)
-            {
-                MessageBox.Show(this, "Заполните все текстовые поля заказа.", "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                empty.Focus();
+            if (!gridFields_YMO.EndEdit())
                 return;
+            DataGridViewCell? missing = new[] { workshop, mechanic, owner, plate, car, work }.FirstOrDefault(cell => Read(cell).Length == 0);
+            if (missing is not null)
+                Warn(missing, "Заполните все текстовые поля заказа.");
+            else if (!DateOnly.TryParseExact(Read(date), "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly selectedDate))
+                Warn(date, "Введите дату в формате дд.мм.гггг.");
+            else if (!decimal.TryParse(Read(cost), out decimal amount) || amount is < 0 or > RepairCatalog.MaximumCost)
+                Warn(cost, $"Укажите стоимость от 0 до {RepairCatalog.MaximumCost:N0} ₽.");
+            else
+            {
+                Order = new(id, selectedDate, Read(workshop), Read(mechanic), Read(owner), Read(plate).ToUpperInvariant(),
+                    Read(car), Read(work), amount, statuses[Array.IndexOf(labels, Read(status))]);
+                DialogResult = DialogResult.OK;
             }
+        };
 
-            DateOnly selectedDate = order is not null && pickerDate_YMO.Value == initialPickerDate
-                ? order.Date : DateOnly.FromDateTime(pickerDate_YMO.Value);
-            Order = new(id, selectedDate, textWorkshop_YMO.Text.Trim(), textMechanic_YMO.Text.Trim(),
-                textOwner_YMO.Text.Trim(), textPlate_YMO.Text.Trim().ToUpperInvariant(), textCar_YMO.Text.Trim(),
-                textWork_YMO.Text.Trim(), numberCost_YMO.Value, statuses[comboStatus_YMO.SelectedIndex]);
-            DialogResult = DialogResult.OK;
+        DataGridViewCell Field(string label, string? value) => gridFields_YMO[1, gridFields_YMO.Rows.Add(label, value)];
+        static string Read(DataGridViewCell cell) => cell.Value?.ToString()?.Trim() ?? "";
+
+        void Warn(DataGridViewCell cell, string message)
+        {
+            MessageBox.Show(this, message, "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            gridFields_YMO.CurrentCell = cell;
+            gridFields_YMO.Focus();
         }
     }
 }
